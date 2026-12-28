@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Гештальт-тренажёр</title>
+<meta name="claude:search" content="Тренажёр интервенций для гештальт-терапевтов. Вымышленного клиента играет Claude: можно выбрать сложность, прерывания контакта и длительность, говорить голосом или писать, просить подсказку супервизора и получить разбор сессии с шкалой навыков. Тёмное оформление с двумя креслами. Симулятор клиента, ролевая практика, gestalt therapy practice.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;1,7..72,400&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<claude-header id="top">
+  <nav aria-label="Разделы">
+    <button id="nav-new" data-go="setup">Новая сессия</button>
+    <button id="nav-history" data-go="history">Мои сессии</button>
+  </nav>
+</claude-header>
+<main id="main"></main>
+<dialog id="ask"><p id="ask-text"></p><div class="row"><button id="ask-no" class="quiet">Отмена</button><button id="ask-yes" class="main"></button></div></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="prompts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
