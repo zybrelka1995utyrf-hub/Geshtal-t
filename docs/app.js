@@ -2,6 +2,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const main = $("main");
+const SITE = !window.claude; // открыто как обычный сайт, а не внутри claude.ai
 
 // ---------- мелкие помощники ----------
 function h(tag, props, ...kids) {
@@ -44,6 +45,11 @@ const errText = e => ({
   rate_limited: e && e.reason === "usage_limit" ? "Закончился лимит твоей подписки Claude. Попробуй, когда он обновится: сессия сохранена." : "Слишком много запросов подряд. Подожди минуту и повтори.",
   session_expired: "Нужно заново войти в Claude. Обнови страницу.",
   refused: "Claude не смог ответить на эту реплику. Попробуй сформулировать иначе.",
+  bad_key: "Ключ доступа не подошёл. Проверь его в настройках доступа ниже на странице «Новая сессия».",
+  forbidden: "Claude не принял запрос: у ключа нет доступа или сервис недоступен в твоей стране.",
+  no_money: "На счёте ключа закончились деньги или достигнут лимит. Сессия сохранена, её можно продолжить после пополнения.",
+  no_key: "Сначала добавь ключ доступа.",
+  offline: "Нет связи с Claude. Проверь интернет и повтори.",
   invalid_json: "Ответ пришёл с ошибкой. Повтори ещё раз.",
   no_claude: "Клиент отвечает только внутри Claude. Открой страницу по ссылке claude.ai и войди в свой аккаунт.",
 }[e && e.code] || "Связь прервалась. Повтори ещё раз.");
@@ -124,7 +130,40 @@ let creating = null, setupErr = "", busy = null, live = "", chatErr = "", hint =
 const reporting = new Set(), reportErr = {};
 const cur = () => store.items.get(ui.sid);
 
+// На сайте ключ хранится только в этом браузере. Его можно получить в личной ссылке: адрес#key=...
+const getKey = () => LS.get("key") || "";
+const KEY_RE = /^sk-ant-[\w-]{20,}$/;
+function keyFromLink() {
+  const m = location.hash.match(/^#key=(.+)$/); if (!m) return;
+  const k = decodeURIComponent(m[1]).trim();
+  if (KEY_RE.test(k)) { LS.set("key", k); toast("Доступ открыт, можно начинать"); }
+  history.replaceState(null, "", location.pathname + location.search);
+}
+let editKey = false;
+function keyBox() {
+  const has = !!getKey();
+  if (has && !editKey) return h("div", { class: "row" }, h("small", null, "Ключ доступа сохранён в этом браузере."),
+    h("button", { class: "quiet", id: "key-link", onclick: async () => {
+      if (!await ask("Ссылка содержит ключ: любой, у кого она окажется, сможет тратить деньги с его счёта. Отправляй её только лично.", "Скопировать")) return;
+      try { await navigator.clipboard.writeText(location.origin + location.pathname + "#key=" + getKey()); toast("Личная ссылка скопирована"); } catch { toast("Не удалось скопировать ссылку"); }
+    } }, "Скопировать личную ссылку"),
+    h("button", { class: "quiet", id: "key-edit", onclick: () => { editKey = true; render(); $("key").focus(); } }, "Сменить ключ"));
+  const save = () => {
+    const k = $("key").value.trim();
+    if (!KEY_RE.test(k)) return toast("Это не похоже на ключ. Он начинается с sk-ant-");
+    LS.set("key", k); editKey = false; setupErr = ""; render(); toast("Ключ сохранён");
+  };
+  return h("div", { class: "resume keybox" }, h("div", null, h("h3", null, "Ключ доступа"), h("p", { class: "small" }, "Клиента и супервизора играет Claude. Открой личную ссылку, которую тебе прислали, или вставь ключ API из console.anthropic.com. Он останется только в этом браузере.")),
+    h("div", { class: "row" }, h("input", { type: "password", id: "key", autocomplete: "off", "aria-label": "Ключ доступа", placeholder: "sk-ant-…", onkeydown: e => { if (e.key === "Enter") save(); } }),
+      h("button", { class: "main", id: "key-save", onclick: save }, "Сохранить"), has && h("button", { class: "quiet", onclick: () => { editKey = false; render(); } }, "Отмена")));
+}
+
 async function claude(input, opts, json) {
+  if (SITE) {
+    if (!getKey()) throw { code: "no_key" };
+    const api = await import("./claude.js").catch(() => { throw { code: "offline" }; });
+    return api.ask(getKey(), input, opts, json);
+  }
   const sample = await cap("sample");
   if (!sample) throw { code: "no_claude" };
   return json ? sample.json(input, { cache: false, ...opts }) : sample(input, { cache: false, ...opts });
@@ -188,6 +227,7 @@ function viewSetup() {
     h("div", { class: "hero" }, svg(HERO)),
     h("div", { class: "wrap" },
       h("h1", null, "Тренировка интервенций"),
+      SITE && !getKey() && keyBox(),
       openCl && h("div", { class: "resume" }, h("p", null, `Есть незаконченная сессия: ${openCl.name}, ${date(open.started)}`), h("button", { id: "resume", onclick: () => go("session", open.id) }, "Вернуться к ней")),
       field("Клиент",
         h("div", { class: "opts" },
@@ -225,13 +265,15 @@ function viewSetup() {
         h("button", { class: "main", id: "start", disabled: !!creating, onclick: startSession }, creating ? "Клиент уже идёт…" : "Начать сессию"),
         creating && h("button", { class: "quiet", id: "cancel-start", onclick: () => creating.abort() }, "Отменить"),
         setupErr && h("p", { class: "err", role: "alert" }, setupErr),
-        h("small", null, "Клиента и супервизора играет Claude на твоём аккаунте и расходует его лимиты. Тренажёр не заменяет живую супервизию."))),
+        h("small", null, (SITE ? "Клиента и супервизора играет Claude, реплики отправляются ему для ответа." : "Клиента и супервизора играет Claude на твоём аккаунте и расходует его лимиты.") + " Тренажёр не заменяет живую супервизию."),
+        SITE && getKey() && keyBox())),
   ];
 }
 
 async function startSession() {
   if (creating) return;
   const c = ui.cfg; setupErr = "";
+  if (SITE && !getKey()) { main.scrollTop = 0; render(); $("key").focus(); return toast(errText({ code: "no_key" })); }
   if (c.mode !== "return" && !c.ints.length) { setupErr = "Выбери хотя бы одно прерывание."; return render(); }
   if (c.mode === "custom" && c.topic === "own" && !c.own.trim()) { setupErr = "Напиши свою тему клиента."; return render(); }
   const session = clientId => ({ id: uid("s"), kind: "session", clientId, status: "active", started: Date.now(), elapsed: 0, hints: 0, msgs: [], report: null, config: { minutes: c.minutes, hints: c.hints } });
@@ -248,7 +290,7 @@ async function startSession() {
   const ctl = creating = new AbortController();
   render();
   try {
-    const r = await claude(promptCreate({ ...base, topic }), { signal: ctl.signal }, true);
+    const r = await claude(promptCreate({ ...base, topic }), { signal: ctl.signal, ...(SITE && { effort: "medium" }) }, true);
     if (!r || !str(r.opening) || !str(r.process)) throw { code: "invalid_json" };
     if (ctl.signal.aborted) throw { code: "cancelled" };
     const cl = { id: uid("c"), kind: "client", ...base, topic, job: str(r.job), request: str(r.request), hidden: { story: str(r.story), process: str(r.process), figure: str(r.figure), body: str(r.body), speech: str(r.speech) } };
@@ -394,7 +436,7 @@ async function getHint() {
   const c = store.client(s.clientId), ctl = hintCtl = new AbortController();
   hint = { step: 0 }; drawHint();
   try {
-    const r = await claude(promptHint(c, s.msgs, store.prior(c.id, s.started)), { signal: ctl.signal }, true);
+    const r = await claude(promptHint(c, s.msgs, store.prior(c.id, s.started)), { signal: ctl.signal, ...(SITE && { effort: "medium" }) }, true);
     if (ctl.signal.aborted) return;
     if (!r || !str(r.hint)) throw { code: "invalid_json" };
     hint = { step: 1, r }; s.hints++; store.save(s);
@@ -438,7 +480,7 @@ const voice = {
   toggle() {
     if (this.on) return this.stop();
     this.note = "";
-    const kb = "Здесь диктовка со страницы недоступна. Нажми на поле ввода и включи микрофон на клавиатуре телефона или открой страницу в Chrome на компьютере.";
+    const kb = "Здесь диктовка со страницы недоступна. Нажми на поле ввода и включи микрофон на клавиатуре телефона или открой страницу в Chrome или Safari.";
     if (this.d) {
       const p = this.d.start(); this.begin();
       p.catch(e => { if (e && e.code === "not_granted") this.dead = true; this.fail(e && e.code === "dismissed" ? "Чтобы говорить голосом, разреши доступ к микрофону." : kb); });
@@ -481,7 +523,7 @@ async function makeReport(s) {
   show();
   try {
     const c = store.client(s.clientId);
-    const r = await claude(promptReport(c, s, store.prior(c.id, s.started)), { modelTier: "complex" }, true);
+    const r = await claude(promptReport(c, s, store.prior(c.id, s.started)), SITE ? { effort: "high" } : { modelTier: "complex" }, true);
     if (!r || !str(r.process) || !str(r.figure) || !r.scores) throw { code: "invalid_json" };
     if (store.items.has(s.id)) { s.report = clone(r); store.save(s); }
   } catch (e) { reportErr[s.id] = errText(e); }
@@ -565,6 +607,9 @@ function viewHistory() {
             return h("button", { "aria-label": t, onclick: () => go("report", p.s.id), onmouseenter: show, onfocus: show, onmouseleave: hide, onblur: hide }, h("i", { style: `height:${p.v * 10}%` }));
           })), info);
       }))),
+    SITE && h("div", { class: "row" },
+      clients.length > 0 && h("button", { id: "backup", onclick: saveCopy }, "Сохранить копию в файл"),
+      h("label", { class: "filebtn" }, "Загрузить из файла", h("input", { type: "file", id: "restore", accept: ".json,application/json", onchange: loadCopy }))),
     clients.length > 0 && h("section", null, h("h2", { style: "margin-bottom:16px" }, "Клиенты"), clients.map(c => h("div", { class: "cl" },
       h("div", { class: "top" }, h("div", null, h("h3", null, `${c.name}, ${c.age}`), h("small", null, `${LEVELS[c.level].name} уровень. ${c.ints.length === INTS.length ? "Все прерывания" : INTS.filter(i => c.ints.includes(i.id)).map(i => i.name).join(", ")}`), h("p", null, c.request)),
         h("div", { class: "row" }, h("button", { id: "again-" + c.id, onclick: () => { Object.assign(ui.cfg, { mode: "return", clientId: c.id }); go("setup"); } }, "Новая встреча"),
@@ -574,7 +619,24 @@ function viewHistory() {
         h("button", { class: "quiet", "aria-label": `Удалить встречу ${i + 1}`, onclick: async () => { if (await ask("Удалить эту встречу? Клиент её забудет, восстановить запись будет нельзя.", "Удалить")) { dropSession(s); render(); } } }, "Удалить")))))));
 }
 
+function saveCopy() {
+  const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify({ app: "geshtalt", items: [...store.items.values()] })], { type: "application/json" })), download: `geshtalt-${new Date().toLocaleDateString("sv")}.json` });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+async function loadCopy(e) {
+  try {
+    const d = JSON.parse(await e.target.files[0].text());
+    if (d.app !== "geshtalt") throw 0;
+    const ok = arr(d.items).filter(x => typeof x.id === "string" && (x.kind === "client" ? x.name && LEVELS[x.level] && Array.isArray(x.ints) && x.params && x.hidden : x.kind === "session" && Array.isArray(x.msgs) && x.config));
+    const ids = new Set([...store.items.keys(), ...ok.map(x => x.id)]);
+    let n = 0;
+    for (const x of ok) if (!store.items.has(x.id) && (x.kind === "client" || ids.has(x.clientId))) { store.save(x); n += x.kind === "session"; }
+    render(); toast(n ? `Загружено встреч: ${n}` : "Новых встреч в файле нет");
+  } catch { toast("Не удалось прочитать файл"); }
+}
+
 // ---------- запуск ----------
+if (SITE) { keyFromLink(); addEventListener("hashchange", () => { keyFromLink(); render(); }); }
 for (const b of document.querySelectorAll("nav button")) b.onclick = () => go(b.dataset.go);
 document.addEventListener("visibilitychange", () => { const s = cur(); if (document.hidden && ui.view === "session" && s) store.save(s); });
 store.init(); voice.init(); render();

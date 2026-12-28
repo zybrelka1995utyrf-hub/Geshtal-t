@@ -1,0 +1,8 @@
+{
+  "name": "geshtalt-trainer",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "esbuild src/claude.js --bundle --minify --format=esm --platform=browser --target=es2022 --outfile=docs/claude.js" },
+  "dependencies": { "@anthropic-ai/sdk": "^1.25.0" },
+  "devDependencies": { "esbuild": "^0.28.2" }
+}

@@ -59,6 +59,11 @@ input[type=range]{width:100%;accent-color:var(--rose);height:32px;margin:0}
 .start .main{font-size:18px;min-height:54px;padding:10px 32px}
 .err{color:#ffc2b5}
 
+.keybox .row{flex:1 1 320px}.keybox input{flex:1 1 200px;width:auto}
+input[type=password]{background:var(--deep);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:44px}
+.filebtn{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:8px 18px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer}
+.filebtn input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.filebtn:focus-within{outline:2px solid var(--rose);outline-offset:2px}
+
 /* сессия */
 .session{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;grid-template-columns:minmax(0,1fr)}
 .shead{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:10px max(16px,calc((100% - 760px)/2));background:var(--card)}
