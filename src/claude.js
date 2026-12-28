@@ -28,7 +28,7 @@ export async function ask(apiKey, input, opts = {}, json = false) {
     const stream = client.beta.messages.stream({
       model: MODEL,
       max_tokens: 32000,
-      output_config: { effort: opts.effort || "low" },
+      output_config: { effort: opts.effort === "strong" ? "high" : opts.effort || "low" },
       cache_control: { type: "ephemeral" },
       messages: typeof input === "string" ? [{ role: "user", content: input }] : input,
       // если модель откажется отвечать, запрос выполнит резервная

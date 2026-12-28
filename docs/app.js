@@ -44,12 +44,16 @@ const errText = e => ({
   sampling_disabled: "Для этого аккаунта Claude сейчас недоступен.",
   rate_limited: e && e.reason === "usage_limit" ? "Закончился лимит твоей подписки Claude. Попробуй, когда он обновится: сессия сохранена." : "Слишком много запросов подряд. Подожди минуту и повтори.",
   session_expired: "Нужно заново войти в Claude. Обнови страницу.",
-  refused: "Claude не смог ответить на эту реплику. Попробуй сформулировать иначе.",
+  refused: "ИИ не смог ответить на эту реплику. Попробуй сформулировать иначе.",
   bad_key: "Ключ доступа не подошёл. Проверь его в настройках доступа ниже на странице «Новая сессия».",
-  forbidden: "Claude не принял запрос: у ключа нет доступа или сервис недоступен в твоей стране.",
+  forbidden: "ИИ не принял запрос: у ключа нет доступа или сервис недоступен в твоей стране.",
+  region: "Google Gemini не работает в стране, из которой открыт сайт.",
+  day_limit: "Бесплатный лимит на сегодня закончился. Сессия сохранена, её можно продолжить завтра.",
+  overloaded: "ИИ сейчас перегружен. Подожди минуту и повтори.",
+  no_model: "Для этого ключа нет подходящей модели Gemini.",
   no_money: "На счёте ключа закончились деньги или достигнут лимит. Сессия сохранена, её можно продолжить после пополнения.",
   no_key: "Сначала добавь ключ доступа.",
-  offline: "Нет связи с Claude. Проверь интернет и повтори.",
+  offline: "Нет связи с ИИ. Проверь интернет и повтори.",
   invalid_json: "Ответ пришёл с ошибкой. Повтори ещё раз.",
   no_claude: "Клиент отвечает только внутри Claude. Открой страницу по ссылке claude.ai и войди в свой аккаунт.",
 }[e && e.code] || "Связь прервалась. Повтори ещё раз.");
@@ -132,7 +136,7 @@ const cur = () => store.items.get(ui.sid);
 
 // На сайте ключ хранится только в этом браузере. Его можно получить в личной ссылке: адрес#key=...
 const getKey = () => LS.get("key") || "";
-const KEY_RE = /^sk-ant-[\w-]{20,}$/;
+const KEY_RE = /^(AIza|AQ\.|sk-ant-)[\w.-]{20,}$/; // бесплатный ключ Gemini или платный Claude
 function keyFromLink() {
   const m = location.hash.match(/^#key=(.+)$/); if (!m) return;
   const k = decodeURIComponent(m[1]).trim();
@@ -144,24 +148,24 @@ function keyBox() {
   const has = !!getKey();
   if (has && !editKey) return h("div", { class: "row" }, h("small", null, "Ключ доступа сохранён в этом браузере."),
     h("button", { class: "quiet", id: "key-link", onclick: async () => {
-      if (!await ask("Ссылка содержит ключ: любой, у кого она окажется, сможет тратить деньги с его счёта. Отправляй её только лично.", "Скопировать")) return;
+      if (!await ask("Ссылка содержит ключ: любой, у кого она окажется, сможет расходовать твой лимит. Отправляй её только лично.", "Скопировать")) return;
       try { await navigator.clipboard.writeText(location.origin + location.pathname + "#key=" + getKey()); toast("Личная ссылка скопирована"); } catch { toast("Не удалось скопировать ссылку"); }
     } }, "Скопировать личную ссылку"),
     h("button", { class: "quiet", id: "key-edit", onclick: () => { editKey = true; render(); $("key").focus(); } }, "Сменить ключ"));
   const save = () => {
     const k = $("key").value.trim();
-    if (!KEY_RE.test(k)) return toast("Это не похоже на ключ. Он начинается с sk-ant-");
+    if (!KEY_RE.test(k)) return toast("Это не похоже на ключ. Скопируй его целиком из Google AI Studio");
     LS.set("key", k); editKey = false; setupErr = ""; render(); toast("Ключ сохранён");
   };
-  return h("div", { class: "resume keybox" }, h("div", null, h("h3", null, "Ключ доступа"), h("p", { class: "small" }, "Клиента и супервизора играет Claude. Открой личную ссылку, которую тебе прислали, или вставь ключ API из console.anthropic.com. Он останется только в этом браузере.")),
-    h("div", { class: "row" }, h("input", { type: "password", id: "key", autocomplete: "off", "aria-label": "Ключ доступа", placeholder: "sk-ant-…", onkeydown: e => { if (e.key === "Enter") save(); } }),
+  return h("div", { class: "resume keybox" }, h("div", null, h("h3", null, "Ключ доступа"), h("p", { class: "small" }, "Клиента и супервизора играет ИИ. Открой личную ссылку, которую тебе прислали, или вставь бесплатный ключ Google Gemini из aistudio.google.com. Он останется только в этом браузере.")),
+    h("div", { class: "row" }, h("input", { type: "password", id: "key", autocomplete: "off", "aria-label": "Ключ доступа", placeholder: "Вставь ключ", onkeydown: e => { if (e.key === "Enter") save(); } }),
       h("button", { class: "main", id: "key-save", onclick: save }, "Сохранить"), has && h("button", { class: "quiet", onclick: () => { editKey = false; render(); } }, "Отмена")));
 }
 
 async function claude(input, opts, json) {
   if (SITE) {
     if (!getKey()) throw { code: "no_key" };
-    const api = await import("./claude.js").catch(() => { throw { code: "offline" }; });
+    const api = await import(getKey().startsWith("sk-ant-") ? "./claude.js" : "./gemini.js").catch(() => { throw { code: "offline" }; });
     return api.ask(getKey(), input, opts, json);
   }
   const sample = await cap("sample");
@@ -265,7 +269,7 @@ function viewSetup() {
         h("button", { class: "main", id: "start", disabled: !!creating, onclick: startSession }, creating ? "Клиент уже идёт…" : "Начать сессию"),
         creating && h("button", { class: "quiet", id: "cancel-start", onclick: () => creating.abort() }, "Отменить"),
         setupErr && h("p", { class: "err", role: "alert" }, setupErr),
-        h("small", null, (SITE ? "Клиента и супервизора играет Claude, реплики отправляются ему для ответа." : "Клиента и супервизора играет Claude на твоём аккаунте и расходует его лимиты.") + " Тренажёр не заменяет живую супервизию."),
+        h("small", null, (SITE ? "Клиента и супервизора играет ИИ Google Gemini. Реплики отправляются в Google и могут использоваться для улучшения его продуктов, поэтому не вводи данные настоящих клиентов." : "Клиента и супервизора играет Claude на твоём аккаунте и расходует его лимиты.") + " Тренажёр не заменяет живую супервизию."),
         SITE && getKey() && keyBox())),
   ];
 }
@@ -290,7 +294,7 @@ async function startSession() {
   const ctl = creating = new AbortController();
   render();
   try {
-    const r = await claude(promptCreate({ ...base, topic }), { signal: ctl.signal, ...(SITE && { effort: "medium" }) }, true);
+    const r = await claude(promptCreate({ ...base, topic }), { signal: ctl.signal, ...(SITE && { effort: "strong" }) }, true);
     if (!r || !str(r.opening) || !str(r.process)) throw { code: "invalid_json" };
     if (ctl.signal.aborted) throw { code: "cancelled" };
     const cl = { id: uid("c"), kind: "client", ...base, topic, job: str(r.job), request: str(r.request), hidden: { story: str(r.story), process: str(r.process), figure: str(r.figure), body: str(r.body), speech: str(r.speech) } };
@@ -523,7 +527,7 @@ async function makeReport(s) {
   show();
   try {
     const c = store.client(s.clientId);
-    const r = await claude(promptReport(c, s, store.prior(c.id, s.started)), SITE ? { effort: "high" } : { modelTier: "complex" }, true);
+    const r = await claude(promptReport(c, s, store.prior(c.id, s.started)), SITE ? { effort: "strong" } : { modelTier: "complex" }, true);
     if (!r || !str(r.process) || !str(r.figure) || !r.scores) throw { code: "invalid_json" };
     if (store.items.has(s.id)) { s.report = clone(r); store.save(s); }
   } catch (e) { reportErr[s.id] = errText(e); }
